@@ -78,6 +78,26 @@
   .me{padding:8px 10px 10px;font-size:12px;color:var(--muted);border-top:1px solid var(--line);margin-bottom:8px;}
   .me b{color:var(--txt);display:block;font-size:13px;}
   .foot .row button{flex:1;}
+  /* planning */
+  .cal{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;}
+  .cal .dh{color:var(--muted);font-size:11px;text-transform:uppercase;text-align:center;padding-bottom:2px;}
+  .cal .d{background:var(--panel2);border:1px solid var(--line);border-radius:8px;min-height:64px;padding:6px 8px;cursor:pointer;display:flex;flex-direction:column;gap:2px;}
+  .cal .d.out{visibility:hidden;}
+  .cal .d.empty{opacity:.45;cursor:default;}
+  .cal .d.sel{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset;}
+  .cal .d .n{font-weight:700;font-size:13px;}
+  .cal .d .t{font-size:12px;}
+  .cal .d .a{font-size:10px;color:var(--muted);}
+  .cal .d.today .n{color:var(--accent);}
+  .tl{position:relative;margin-top:8px;}
+  .tl .axis{display:grid;grid-template-columns:140px 1fr;font-size:10px;color:var(--muted);}
+  .tl .hours{position:relative;height:16px;}
+  .tl .hours span{position:absolute;transform:translateX(-50%);}
+  .tl .lane{display:grid;grid-template-columns:140px 1fr;align-items:center;gap:0;margin:4px 0;}
+  .tl .lane .lbl{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-right:8px;}
+  .tl .track{position:relative;height:20px;background:var(--panel2);border-radius:5px;background-image:repeating-linear-gradient(90deg,transparent 0,transparent calc(100%/24 - 1px),var(--line) calc(100%/24 - 1px),var(--line) calc(100%/24));}
+  .tl .seg{position:absolute;top:2px;bottom:2px;border-radius:4px;min-width:3px;}
+  .legend{display:flex;gap:6px;align-items:center;font-size:11px;color:var(--muted);}
 </style>
 </head>
 <body>
@@ -113,6 +133,7 @@
       <a data-v="bureaus" onclick="nav('bureaus')"><span class="i">◱</span> Bureaux</a>
       <a data-v="activity" onclick="nav('activity')"><span class="i">◴</span> Activité</a>
       <a data-v="software" onclick="nav('software')"><span class="i">⇩</span> Logiciels</a>
+      <a data-v="planning" onclick="nav('planning')"><span class="i">▤</span> Planning</a>
       <a data-v="recap" onclick="nav('recap')"><span class="i">🧾</span> Récap</a>
       <a data-v="codes" onclick="nav('codes')"><span class="i">⚷</span> Codes</a>
       <a data-v="accounts" class="adm" onclick="nav('accounts')"><span class="i">☺</span> Comptes</a>
@@ -190,6 +211,30 @@
       <div class="card"><h2>Logiciels déployables</h2>
         <table><thead><tr><th>Nom</th><th>Fichier</th><th>OS</th><th>Taille</th><th class="adm">Déployer vers</th><th class="adm"></th></tr></thead>
         <tbody id="pkBody"><tr><td colspan="6" class="muted">Chargement…</td></tr></tbody></table>
+      </div>
+    </section>
+
+    <!-- PLANNING -->
+    <section id="v-planning" class="hide">
+      <div class="card">
+        <div class="row" style="margin-bottom:12px">
+          <button class="sec" onclick="planMove(-1)">◀</button>
+          <b id="plMonth" style="min-width:150px;text-align:center;font-size:15px"></b>
+          <button class="sec" onclick="planMove(1)">▶</button>
+          <button class="sec" onclick="planToday()">Aujourd'hui</button>
+          <select id="plMachine" onchange="loadPlanning()"></select>
+          <label class="muted" title="Deux créneaux d'un même projet séparés de moins de cette durée comptent comme une seule session">Pause tolérée
+            <select id="plGap" onchange="loadPlanning()"><option value="0">0 min</option><option value="5" selected>5 min</option><option value="15">15 min</option><option value="30">30 min</option><option value="60">1 h</option></select></label>
+          <div class="spacer" style="flex:1"></div>
+          <span id="plTotal" class="tag"></span>
+        </div>
+        <div id="plCal" class="cal"></div>
+        <div class="legend" style="margin-top:8px"><span>Jours avec saisies de temps en couleur ·</span><span>« act. » = activité automatique enregistrée</span></div>
+      </div>
+      <div class="card"><h2 id="plDayTitle">Journée</h2><div id="plDay"><span class="muted">Choisis un jour.</span></div></div>
+      <div class="card"><h2>Plus longues sessions d'affilée — projets du mois</h2>
+        <table><thead><tr><th>Projet</th><th>D'affilée (max)</th><th></th><th>Quand</th><th>Total</th><th>Sessions</th></tr></thead>
+        <tbody id="plProjects"><tr><td colspan="6" class="muted">—</td></tr></tbody></table>
       </div>
     </section>
 
@@ -448,17 +493,18 @@ async function revokeSessions(id){try{const r=await api(`/api/admin/users/${id}/
 async function deleteUser(id,name){if(!confirm(`Supprimer le compte « ${name} » ?`))return;try{await api("/api/admin/users/"+id,{method:"DELETE"});toast("Supprimé.");loadAccounts();}catch(e){toast(e.message,true);}}
 async function setLegacy(on){if(on&&!confirm("Réactiver la clé historique ?"))return;try{await api("/api/admin/settings",{method:"PUT",body:JSON.stringify({legacyKeyEnabled:on})});toast(on?"Clé réactivée.":"Clé désactivée.");loadAccounts();}catch(e){toast(e.message,true);}}
 
-const TITLES={dash:"Tableau de bord",machines:"Postes",bureaus:"Bureaux",activity:"Activité",software:"Logiciels",recap:"Récap",codes:"Codes d'inscription",accounts:"Comptes & sécurité",audit:"Journal d'audit"};
+const TITLES={dash:"Tableau de bord",machines:"Postes",bureaus:"Bureaux",activity:"Activité",software:"Logiciels",recap:"Récap",planning:"Planning",codes:"Codes d'inscription",accounts:"Comptes & sécurité",audit:"Journal d'audit"};
 function nav(v){
   document.querySelectorAll("#side nav a").forEach(a=>a.classList.toggle("active",a.dataset.v===v));
   if((v==="accounts"||v==="audit")&&!(State.me&&State.me.isAdmin))v="dash";
   document.querySelectorAll("#side nav a").forEach(a=>a.classList.toggle("active",a.dataset.v===v));
-  ["dash","machines","bureaus","activity","software","recap","codes","accounts","audit"].forEach(n=>$("v-"+n).classList.toggle("hide",n!==v));
+  ["dash","machines","bureaus","activity","software","planning","recap","codes","accounts","audit"].forEach(n=>$("v-"+n).classList.toggle("hide",n!==v));
   $("title").textContent=TITLES[v];
   if(v==="dash")loadDash();
   if(v==="activity")fillActivityMachines();
   if(v==="software")loadPackages();
   if(v==="recap")initRecap();
+  if(v==="planning")initPlanning();
   if(v==="codes")loadCodes();
   if(v==="accounts")loadAccounts();
   if(v==="audit")loadAudit();
@@ -607,6 +653,76 @@ async function delBureau(id,name){if(!confirm(`Supprimer le bureau « ${name} »
 
 /* ACTIVITY */
 function fillActivityMachines(){const sel=$("actMachine"),cur=sel.value;sel.innerHTML='<option value="">— Choisir un poste —</option>'+State.machines.map(m=>`<option value="${m.id}">${esc(m.name)}</option>`).join("");if(cur)sel.value=cur;if(!$("actDay").value)$("actDay").value=new Date().toLocaleDateString('en-CA');}
+/* PLANNING */
+const PL={month:null,sel:null,data:null};
+const PLCOL=["#5b8cff","#3ecf8e","#f5a623","#e05dff","#ff6b6b","#2ec5d3","#c9a227","#8f6bff","#ff8f3f","#7bd88f"];
+function plColor(name){let h=0;for(const c of name.toLowerCase())h=(h*31+c.charCodeAt(0))>>>0;return PLCOL[h%PLCOL.length];}
+function ymd(d){return d.toLocaleDateString('en-CA');}
+function initPlanning(){
+  const sel=$("plMachine"),cur=sel.value;
+  sel.innerHTML='<option value="">Tous les postes</option>'+State.machines.map(m=>`<option value="${m.id}">${esc(m.name)}</option>`).join("");
+  if(cur)sel.value=cur;
+  if(!PL.month){const t=new Date();PL.month=new Date(t.getFullYear(),t.getMonth(),1);PL.sel=ymd(t);}
+  loadPlanning();
+}
+function planMove(n){PL.month=new Date(PL.month.getFullYear(),PL.month.getMonth()+n,1);PL.sel=null;loadPlanning();}
+function planToday(){const t=new Date();PL.month=new Date(t.getFullYear(),t.getMonth(),1);PL.sel=ymd(t);loadPlanning();}
+async function loadPlanning(){
+  const from=PL.month,to=new Date(from.getFullYear(),from.getMonth()+1,0);
+  $("plMonth").textContent=from.toLocaleDateString('fr-FR',{month:'long',year:'numeric'});
+  const qs=new URLSearchParams({from:ymd(from),to:ymd(to),tz:Intl.DateTimeFormat().resolvedOptions().timeZone,gap:$("plGap").value});
+  if($("plMachine").value)qs.set("machineId",$("plMachine").value);
+  try{PL.data=await api("/api/admin/planning?"+qs);}catch(e){return toast(e.message,true);}
+  const days=PL.data.report.days;
+  if(!PL.sel||PL.sel.slice(0,7)!==ymd(from).slice(0,7))PL.sel=days.length?days[days.length-1].day:null;
+  $("plTotal").textContent="Total du mois : "+durM(PL.data.report.totalMinutes)+" · "+days.length+" jour(s) avec entrées";
+  renderPlanCal();renderPlanDay();renderPlanProjects();
+}
+function renderPlanCal(){
+  const from=PL.month,last=new Date(from.getFullYear(),from.getMonth()+1,0).getDate();
+  const byDay=Object.fromEntries(PL.data.report.days.map(d=>[d.day,d]));
+  const act=Object.fromEntries(PL.data.activityDays.map(a=>[a.day,a.seconds]));
+  const max=Math.max(60,...PL.data.report.days.map(d=>d.totalMinutes));
+  const lead=(from.getDay()+6)%7,today=ymd(new Date());
+  let h=["lun","mar","mer","jeu","ven","sam","dim"].map(x=>`<div class="dh">${x}</div>`).join("");
+  for(let i=0;i<lead;i++)h+='<div class="d out"></div>';
+  for(let n=1;n<=last;n++){
+    const k=ymd(new Date(from.getFullYear(),from.getMonth(),n)),d=byDay[k],a=act[k];
+    const alpha=d?(0.18+0.6*d.totalMinutes/max).toFixed(2):0;
+    const style=d?`style="background:rgba(91,140,255,${alpha})"`:"";
+    h+=`<div class="d${d||a?"":" empty"}${k===PL.sel?" sel":""}${k===today?" today":""}" ${style} ${d||a?`onclick="PL.sel='${k}';renderPlanCal();renderPlanDay()"`:""}>
+      <span class="n">${n}</span>${d?`<span class="t">${durM(d.totalMinutes)}</span>`:""}${a?`<span class="a">act. ${fmtDur(a)}</span>`:""}</div>`;
+  }
+  $("plCal").innerHTML=h;
+}
+function hhmm(iso){return iso.slice(11,16);}
+function renderPlanDay(){
+  const box=$("plDay"),d=PL.data.report.days.find(x=>x.day===PL.sel);
+  $("plDayTitle").textContent=PL.sel?new Date(PL.sel+"T12:00").toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long'})+(d?" — "+durM(d.totalMinutes)+(d.busyMinutes<d.totalMinutes?" (multitâche, occupé "+durM(d.busyMinutes)+")":""):""):"Journée";
+  if(!d){box.innerHTML='<span class="muted">Aucune saisie de temps ce jour-là.</span>';return;}
+  // Heures affichées dans le fuseau du planning (les dates reçues portent déjà ce décalage).
+  const mins=iso=>parseInt(iso.slice(11,13))*60+parseInt(iso.slice(14,16));
+  const projects=[...new Set(d.entries.map(e=>e.project))];
+  let h='<div class="tl"><div class="axis"><span></span><div class="hours">'+[0,3,6,9,12,15,18,21,24].map(x=>`<span style="left:${x*100/24}%">${x}h</span>`).join("")+'</div></div>';
+  for(const p of projects){
+    const segs=d.entries.filter(e=>e.project===p).map(e=>{const s=mins(e.start),en=e.end.slice(0,10)!==e.start.slice(0,10)?1440:mins(e.end);
+      return `<div class="seg" title="${esc(p)} : ${hhmm(e.start)} – ${hhmm(e.end)}${e.machine?" · "+esc(e.machine):""}" style="left:${s*100/1440}%;width:${Math.max(0.2,(en-s)*100/1440)}%;background:${plColor(p)}"></div>`;}).join("");
+    h+=`<div class="lane"><span class="lbl" title="${esc(p)}">${esc(p)}</span><div class="track">${segs}</div></div>`;
+  }
+  h+='</div><table style="margin-top:12px"><thead><tr><th>Créneau</th><th>Projet</th><th>Durée</th><th>Poste / source</th><th>Note</th></tr></thead><tbody>'+
+    d.entries.slice().sort((a,b)=>a.start<b.start?-1:1).map(e=>`<tr><td>${hhmm(e.start)} – ${e.end.slice(0,10)!==e.start.slice(0,10)?"24:00":hhmm(e.end)}</td><td><span class="dot" style="background:${plColor(e.project)}"></span>${esc(e.project)}</td><td>${durM(e.minutes)}</td><td class="muted">${esc(e.machine||e.source)}</td><td class="muted">${esc(e.note||"")}</td></tr>`).join("")+'</tbody></table>';
+  box.innerHTML=h;
+}
+function renderPlanProjects(){
+  const ps=PL.data.report.projects,body=$("plProjects");
+  if(!ps.length){body.innerHTML='<tr><td colspan="6" class="muted">Aucune saisie ce mois-ci.</td></tr>';return;}
+  const max=Math.max(1,...ps.map(p=>p.longestMinutes));
+  const when=(a,b)=>{const f=x=>new Date(x.slice(0,19)).toLocaleString('fr-FR',{weekday:'short',day:'2-digit',hour:'2-digit',minute:'2-digit'});return a?f(a)+" → "+f(b):"";};
+  body.innerHTML=ps.map(p=>`<tr><td><span class="dot" style="background:${plColor(p.project)}"></span>${esc(p.project)}</td><td><b>${durM(p.longestMinutes)}</b></td>
+    <td style="width:28%"><div class="track" style="background:var(--panel2);border-radius:6px;height:10px;overflow:hidden"><div style="height:100%;width:${Math.round(p.longestMinutes*100/max)}%;background:${plColor(p.project)}"></div></div></td>
+    <td class="muted">${when(p.longestStart,p.longestEnd)}</td><td>${durM(p.totalMinutes)}</td><td class="muted">${p.sessions}</td></tr>`).join("");
+}
+
 async function loadActivity(){const id=$("actMachine").value,day=$("actDay").value;const box=$("actBars");if(!id){box.innerHTML='<span class="muted">Choisis un poste.</span>';return;}
   try{const r=await api(`/api/admin/machines/${id}/activity`+(day?`?day=${day}`:""));box.innerHTML=r.apps.length?bars(r.apps,x=>x.app,x=>x.seconds):'<span class="muted">Aucune activité ce jour.</span>';}catch(e){toast(e.message,true);}}
 

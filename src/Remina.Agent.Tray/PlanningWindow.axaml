@@ -1,0 +1,42 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="Remina.Agent.Tray.PlanningWindow"
+        Title="Remina — Mon planning" Width="560" Height="640"
+        WindowStartupLocation="CenterScreen" Background="#0f1115">
+  <Window.Styles>
+    <Style Selector="TextBlock.label"><Setter Property="Foreground" Value="#9aa3b2"/><Setter Property="FontSize" Value="12"/></Style>
+    <Style Selector="TextBlock.h"><Setter Property="Foreground" Value="#e6e8ee"/><Setter Property="FontWeight" Value="SemiBold"/></Style>
+  </Window.Styles>
+  <DockPanel Margin="18">
+    <Grid DockPanel.Dock="Top" ColumnDefinitions="Auto,*,Auto,Auto" Margin="0,0,0,12">
+      <Button Content="◀" Click="OnPrev"/>
+      <TextBlock Grid.Column="1" x:Name="MonthText" FontSize="17" FontWeight="Bold" Foreground="#e6e8ee"
+                 HorizontalAlignment="Center" VerticalAlignment="Center"/>
+      <Button Grid.Column="2" Content="▶" Click="OnNext" Margin="0,0,8,0"/>
+      <Button Grid.Column="3" Content="Aujourd'hui" Click="OnToday"/>
+    </Grid>
+    <TextBlock DockPanel.Dock="Top" x:Name="SourceText" Classes="label" Margin="0,0,0,8" TextWrapping="Wrap"/>
+    <ScrollViewer>
+      <StackPanel Spacing="14">
+        <Border Background="#171a21" CornerRadius="8" Padding="12">
+          <StackPanel Spacing="8">
+            <TextBlock Classes="h" Text="Jours avec des entrées"/>
+            <WrapPanel x:Name="DaysPanel"/>
+          </StackPanel>
+        </Border>
+        <Border Background="#171a21" CornerRadius="8" Padding="12">
+          <StackPanel Spacing="6">
+            <TextBlock Classes="h" x:Name="DayTitle" Text="—"/>
+            <StackPanel x:Name="EntriesPanel" Spacing="4"/>
+          </StackPanel>
+        </Border>
+        <Border Background="#171a21" CornerRadius="8" Padding="12">
+          <StackPanel Spacing="6">
+            <TextBlock Classes="h" Text="Plus longues sessions d'affilée (mois)"/>
+            <StackPanel x:Name="ProjectsPanel" Spacing="6"/>
+          </StackPanel>
+        </Border>
+      </StackPanel>
+    </ScrollViewer>
+  </DockPanel>
+</Window>

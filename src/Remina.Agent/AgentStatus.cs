@@ -44,4 +44,13 @@ public class AgentStatus
 
     /// <summary>Envoie une étape de récap (projet, début, fin) au serveur. Fourni par l'agent.</summary>
     public Func<string, DateTimeOffset, DateTimeOffset, Task<bool>>? SubmitTimeEntry;
+
+    /// <summary>Chronos d'étapes en cours (plusieurs à la fois possibles).</summary>
+    public TimerStore? Timers { get; set; }
+
+    /// <summary>
+    /// Planning du poste sur une période (fuseau local) : saisies reçues par le serveur + saisies
+    /// encore en attente hors ligne. FromServer = false si le serveur n'a pas pu être joint.
+    /// </summary>
+    public Func<DateOnly, DateOnly, Task<(PlanningReport Report, bool FromServer)>>? FetchPlanning;
 }

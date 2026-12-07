@@ -83,6 +83,8 @@ public class AgentWorker : BackgroundService
             await FlushOutboxAsync(CancellationToken.None);
             return _outbox.Snapshot().All(i => i.Id != id);
         };
+        _status.Timers = new TimerStore();
+        _status.FetchPlanning = FetchPlanningAsync;
         _status.PendingCount = _outbox.Count;
         _outbox.Changed += () => { _status.PendingCount = _outbox.Count; _status.NotifyChanged(); };
         Installer.Timeout = TimeSpan.FromMinutes(Math.Max(5, _cfg.GetValue("Remina:Install:TimeoutMinutes", 60)));
@@ -414,6 +416,41 @@ public class AgentWorker : BackgroundService
         {
             _log.LogWarning("Temps réel indisponible ({Msg}), le heartbeat prend le relais.", ex.Message);
         }
+    }
+
+    /// <summary>Planning du poste : serveur + saisies encore dans la file hors ligne.</summary>
+    private async Task<(PlanningReport, bool)> FetchPlanningAsync(DateOnly from, DateOnly to)
+    {
+        var tz = TimeZoneInfo.Local;
+        var entries = new List<PlanningEntry>();
+        var fromServer = false;
+        if (_state.IsEnrolled)
+        {
+            try
+            {
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                var r = await _client.GetPlanningAsync(_state.AgentToken, _state.MachineId, from, to, tz.Id, cts.Token);
+                if (r is not null) { entries.AddRange(r.Days.SelectMany(d => d.Entries)); fromServer = true; }
+            }
+            catch { /* hors ligne : on affiche au moins les saisies locales */ }
+        }
+
+        var known = entries.Select(e => e.Id).ToHashSet();
+        foreach (var item in _outbox.Snapshot().Where(i => i.Kind == Outbox.KindTimeEntry))
+        {
+            try
+            {
+                var t = JsonSerializer.Deserialize<AgentTimeEntryReport>(item.Json);
+                if (t is null || known.Contains(t.EntryId)) continue;
+                entries.Add(new PlanningEntry
+                {
+                    Id = t.EntryId, Project = t.Project, Start = t.Start, End = t.End,
+                    Source = "en attente d'envoi", Machine = _state.MachineName, Pending = true,
+                });
+            }
+            catch { }
+        }
+        return (PlanningBuilder.Build(entries, from, to, tz), fromServer);
     }
 
     private int _hubRestarting;

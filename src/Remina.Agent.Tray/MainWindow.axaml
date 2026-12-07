@@ -1,7 +1,7 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         x:Class="Remina.Agent.Tray.MainWindow"
-        Title="Remina Agent" Width="420" Height="320"
+        Title="Remina Agent" Width="460" SizeToContent="Height"
         CanResize="False" WindowStartupLocation="CenterScreen"
         Background="#0f1115">
   <Window.Styles>
@@ -42,12 +42,17 @@
 
       <Border Background="#171a21" CornerRadius="8" Padding="12">
         <StackPanel Spacing="8">
-          <TextBlock Text="Étape du récap" Foreground="#e6e8ee" FontWeight="SemiBold"/>
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Text="Étapes du récap" Foreground="#e6e8ee" FontWeight="SemiBold" VerticalAlignment="Center"/>
+            <Button Grid.Column="1" Content="Mon planning" Click="OnOpenPlanning"/>
+          </Grid>
           <StackPanel Orientation="Horizontal" Spacing="8">
-            <TextBox x:Name="StepName" Watermark="Ce que tu fais (ex : Rémina)" Width="220"/>
-            <Button x:Name="StepButton" Content="Démarrer" Click="OnStepToggle"/>
+            <TextBox x:Name="StepName" Watermark="Ce que tu fais (ex : Rémina)" Width="250" KeyDown="OnStepKey"/>
+            <Button x:Name="StepButton" Content="Démarrer" Click="OnStepStart"/>
           </StackPanel>
-          <TextBlock x:Name="StepStatus" Classes="label" Text=""/>
+          <TextBlock Classes="label" Text="Plusieurs étapes peuvent tourner en même temps ; elles survivent à un redémarrage."/>
+          <StackPanel x:Name="TimersPanel" Spacing="6"/>
+          <TextBlock x:Name="StepStatus" Classes="label" Text="" TextWrapping="Wrap"/>
         </StackPanel>
       </Border>
 

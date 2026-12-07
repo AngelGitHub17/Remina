@@ -97,6 +97,8 @@ public class ManualTimeEntry
     public DateTimeOffset End { get; set; }
     public string? Note { get; set; }
     public string Source { get; set; } = "manuel";
+    /// <summary>Poste d'origine (saisie depuis l'agent, depuis 0.2.4) ; null pour une saisie console/mobile.</summary>
+    public Guid? MachineId { get; set; }
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 
     [System.ComponentModel.DataAnnotations.Schema.NotMapped]

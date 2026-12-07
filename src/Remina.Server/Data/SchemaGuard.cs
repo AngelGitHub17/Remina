@@ -138,6 +138,9 @@ public static class SchemaGuard
         // v0.2.2 — sessions ouvertes via NounoursAccount.
         TryExec(db, @"ALTER TABLE ""AdminSessions"" ADD COLUMN ""ExternalLink"" TEXT NULL;");
         TryExec(db, @"ALTER TABLE ""AdminSessions"" ADD COLUMN ""ExternalCheckedAt"" TEXT NULL;");
+        // v0.2.4 — poste d'origine des saisies de temps (planning par poste).
+        TryExec(db, @"ALTER TABLE ""TimeEntries"" ADD COLUMN ""MachineId"" TEXT NULL;");
+        TryExec(db, @"CREATE INDEX IF NOT EXISTS ""IX_TimeEntries_MachineId"" ON ""TimeEntries"" (""MachineId"");");
     }
 
     private static void TryExec(ReminaDbContext db, string sql)

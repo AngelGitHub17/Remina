@@ -129,6 +129,7 @@ app.MapNounoursEndpoints();
 app.MapAdminEndpoints();
 app.MapUpdateEndpoints();
 app.MapPackageEndpoints();
+app.MapPlanningEndpoints();
 app.MapHub<Remina.Server.Hubs.AgentHub>("/hubs/agent");
 
 await app.RunAsync();

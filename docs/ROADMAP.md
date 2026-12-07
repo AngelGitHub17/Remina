@@ -20,6 +20,25 @@ installateurs à une Release ; l'auto-mise à jour s'appuie dessus.
 - `ct/` — scripts Proxmox : `remina.sh` (création LXC), `remina-update.sh` (mise à jour serveur).
 - `.github/workflows/release.yml` — build 4 plateformes + installateurs Windows, Release sur tag.
 
+## Nouveautés v0.2.4 — Chronos multiples & planning
+- **Agent graphique** : plusieurs étapes de récap **en même temps** (multitâche), chacune avec
+  son chrono et son bouton « Arrêter » ; chronos persistés (`remina-timers.json`), ils
+  survivent à un redémarrage. À l'arrêt, l'étape passe par la file hors ligne (v0.2.3).
+- **Mon planning** (agent graphique) : jours du mois ayant des entrées, détail d'un jour
+  (« 10:00 – 12:00 · Projet »), plus longue durée d'affilée par projet ; inclut les saisies
+  encore en attente d'envoi (signalées ⏳) et fonctionne hors ligne avec les données locales.
+- **Console → Planning** : calendrier du mois (jours avec saisies colorés selon la durée,
+  jours avec activité automatique signalés), frise 0–24 h par projet (multitâche visible),
+  tableau « plus longues sessions d'affilée » (quand, total, nombre de sessions), filtre par
+  poste, pause tolérée réglable (créneaux d'un même projet séparés de moins de X min =
+  une seule session). Les sessions de nuit sont découpées à minuit dans les jours mais
+  restent une seule session pour les statistiques.
+- API : `GET /api/admin/planning?from&to&tz&machineId&gap`, `GET /api/agent/planning`
+  (jeton d'agent, le poste ne voit que ses saisies). Calcul partagé : `Remina.Shared/Planning.cs`.
+- Colonne `TimeEntries.MachineId` (poste d'origine des saisies de l'agent).
+- File hors ligne : un fichier par variante (`remina-outbox.json` service,
+  `remina-outbox-gui.json` graphique).
+
 ## Nouveautés v0.2.3 — Fiabilité : reconnexion, file hors ligne, gros installeurs
 - **Correctif « l'agent ne revient pas en ligne »** : quand le serveur était injoignable, le
   délai d'attente HTTP (15 s) levait une `TaskCanceledException`, exclue des `catch`
@@ -164,10 +183,7 @@ installateurs à une Release ; l'auto-mise à jour s'appuie dessus.
   pour le serveur) ; ensuite l'auto-update s'enchaîne seul.
 
 ## Demandes du 07/12/2026 — plan d'itérations (après v0.2.3)
-1. **v0.2.4 — Chronos multiples & planning** : plusieurs étapes de récap simultanées dans
-   l'agent graphique (multitâche), saisies hors ligne via la file ; vue **Planning** console
-   (frise par jour, calendrier des jours ayant des entrées, plus longue session continue par
-   projet, totaux) + même vue côté utilisateur dans l'agent graphique.
+1. ~~v0.2.4 — Chronos multiples & planning~~ (fait).
 2. **v0.2.5 — Noms et icônes d'applications** : l'agent remonte le nom produit
    (`FileDescription`/`ProductName`, .desktop `Name[fr]`, `CFBundleDisplayName`) et l'icône
    (PNG 32 px, mise en cache serveur par appli) au lieu du nom de processus.

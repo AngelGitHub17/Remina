@@ -166,6 +166,18 @@ public class ServerClient
         return resp.IsSuccessStatusCode;
     }
 
+    /// <summary>Planning du poste (ses propres saisies) sur une période, dans le fuseau donné.</summary>
+    public async Task<PlanningReport?> GetPlanningAsync(string token, Guid machineId, DateOnly from, DateOnly to,
+        string tz, CancellationToken ct)
+    {
+        using var msg = new HttpRequestMessage(HttpMethod.Get,
+            $"/api/agent/planning?machineId={machineId}&from={from:yyyy-MM-dd}&to={to:yyyy-MM-dd}&tz={Uri.EscapeDataString(tz)}");
+        msg.Headers.Add("X-Agent-Token", token);
+        using var resp = await _http.SendAsync(msg, ct);
+        if (!resp.IsSuccessStatusCode) return null;
+        return await resp.Content.ReadFromJsonAsync<PlanningReport>(ct);
+    }
+
     /// <summary>HttpClient dédié aux téléchargements (timeout long).</summary>
     public static HttpClient DownloadClient() => new(NewHandler()) { Timeout = TimeSpan.FromMinutes(30) };
 }

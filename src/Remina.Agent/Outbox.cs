@@ -27,7 +27,10 @@ public class Outbox
 
     public Outbox(string? path = null)
     {
-        _path = path ?? Path.Combine(ReminaPaths.DataDir, "remina-outbox.json");
+        // Un fichier par variante (service / graphique) : les deux peuvent tourner sur le même poste.
+        var variant = Path.GetFileNameWithoutExtension(Environment.ProcessPath ?? "")
+            .Equals("Remina.Agent.Tray", StringComparison.OrdinalIgnoreCase) ? "-gui" : "";
+        _path = path ?? Path.Combine(ReminaPaths.DataDir, $"remina-outbox{variant}.json");
         _items = Load(_path);
     }
 

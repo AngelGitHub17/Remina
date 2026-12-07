@@ -217,6 +217,7 @@ public static class AgentEndpoints
             db.TimeEntries.Add(new ManualTimeEntry
             {
                 Id = id,
+                MachineId = machine.Id,
                 Project = dto.Project.Trim(),
                 Start = dto.Start, End = dto.End,
                 Note = string.IsNullOrWhiteSpace(dto.Note) ? null : dto.Note!.Trim(),

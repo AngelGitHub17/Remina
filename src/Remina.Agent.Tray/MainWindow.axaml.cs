@@ -53,6 +53,7 @@ public partial class MainWindow : Window
         else ActivityText.Text = "actif";
         PrivateToggle.IsChecked = _status.PrivateMode;
         PrivateToggle.IsEnabled = _status.ActivityEnabled;
+        RefreshTimers();
     }
 
     private void OnTogglePrivate(object? sender, RoutedEventArgs e)
@@ -62,34 +63,91 @@ public partial class MainWindow : Window
         _status.NotifyChanged();
     }
 
-    private DateTimeOffset? _stepStart;
-    private async void OnStepToggle(object? sender, RoutedEventArgs e)
+    private readonly Dictionary<Guid, TextBlock> _timerLabels = new();
+    private int _timersVersion = -1;
+
+    private void OnStepKey(object? sender, Avalonia.Input.KeyEventArgs e)
     {
-        if (_stepStart is null)
+        if (e.Key == Avalonia.Input.Key.Enter) OnStepStart(sender, new RoutedEventArgs());
+    }
+
+    private void OnStepStart(object? sender, RoutedEventArgs e)
+    {
+        if (_status?.Timers is null) return;
+        var name = StepName.Text?.Trim() ?? "";
+        if (name.Length == 0) { StepStatus.Text = "Indique d'abord ce que tu fais."; return; }
+        if (_status.Timers.Start(name) is null) { StepStatus.Text = $"« {name} » est déjà en cours."; return; }
+        StepName.Text = "";
+        StepStatus.Text = $"« {name} » démarré à {DateTime.Now:HH:mm}.";
+        RefreshTimers(force: true);
+    }
+
+    private async void OnStepStop(Guid id)
+    {
+        if (_status?.Timers is null) return;
+        var t = _status.Timers.Stop(id);
+        RefreshTimers(force: true);
+        if (t is null) return;
+        var end = DateTimeOffset.Now;
+        var label = $"{t.Project} : {t.Start:HH:mm} – {end:HH:mm} ({FormatDuration(end - t.Start)})";
+        if ((end - t.Start).TotalSeconds < 30 || _status.SubmitTimeEntry is null)
         {
-            var name = StepName.Text?.Trim() ?? "";
-            if (name.Length == 0) { StepStatus.Text = "Indique d'abord ce que tu fais."; return; }
-            _stepStart = DateTimeOffset.Now;
-            StepButton.Content = "Arrêter";
-            StepName.IsEnabled = false;
-            StepStatus.Text = "En cours depuis " + _stepStart.Value.ToString("HH:mm") + "…";
+            StepStatus.Text = "Trop court (ignoré) : " + t.Project;
+            return;
         }
-        else
+        var ok = await _status.SubmitTimeEntry(t.Project, t.Start, end);
+        StepStatus.Text = ok ? "Envoyé — " + label
+            : "Enregistré hors ligne — " + label + ". Envoi automatique au retour du serveur.";
+    }
+
+    /// <summary>Reconstruit la liste des chronos si elle a changé, sinon met à jour les durées.</summary>
+    private void RefreshTimers(bool force = false)
+    {
+        if (_status?.Timers is null) return;
+        var running = _status.Timers.Running;
+        var version = running.Aggregate(running.Count, (h, t) => HashCode.Combine(h, t.Id));
+        if (force || version != _timersVersion)
         {
-            var start = _stepStart.Value;
-            var end = DateTimeOffset.Now;
-            _stepStart = null;
-            StepButton.Content = "Démarrer";
-            StepName.IsEnabled = true;
-            var mins = (int)(end - start).TotalMinutes;
-            if (_status?.SubmitTimeEntry is not null && (end - start).TotalSeconds >= 30)
+            _timersVersion = version;
+            TimersPanel.Children.Clear();
+            _timerLabels.Clear();
+            foreach (var t in running)
             {
-                var ok = await _status.SubmitTimeEntry(StepName.Text?.Trim() ?? "", start, end);
-                StepStatus.Text = ok ? $"Envoyé : {mins} min."
-                    : $"Enregistré hors ligne ({mins} min) : envoi automatique au retour du serveur.";
+                var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto") };
+                var dot = new Avalonia.Controls.Shapes.Ellipse
+                { Width = 8, Height = 8, Fill = new SolidColorBrush(Color.Parse("#3ecf8e")),
+                  Margin = new Avalonia.Thickness(0, 0, 8, 0), VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center };
+                var name = new TextBlock
+                { Text = t.Project, Foreground = new SolidColorBrush(Color.Parse("#e6e8ee")),
+                  TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center };
+                var time = new TextBlock
+                { Foreground = new SolidColorBrush(Color.Parse("#9aa3b2")), FontFamily = new FontFamily("Consolas,Menlo,monospace"),
+                  Margin = new Avalonia.Thickness(8, 0), VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center };
+                var stop = new Button { Content = "Arrêter" };
+                var id = t.Id;
+                stop.Click += (_, _) => OnStepStop(id);
+                ToolTip.SetTip(name, $"Depuis {t.Start:dd/MM HH:mm}");
+                Grid.SetColumn(name, 1); Grid.SetColumn(time, 2); Grid.SetColumn(stop, 3);
+                row.Children.Add(dot); row.Children.Add(name); row.Children.Add(time); row.Children.Add(stop);
+                TimersPanel.Children.Add(row);
+                _timerLabels[t.Id] = time;
             }
-            else StepStatus.Text = "Trop court (ignoré).";
         }
+        foreach (var t in running)
+            if (_timerLabels.TryGetValue(t.Id, out var lbl))
+                lbl.Text = Elapsed(DateTimeOffset.Now - t.Start);
+    }
+
+    private static string Elapsed(TimeSpan d) => $"{(int)d.TotalHours:00}:{d.Minutes:00}:{d.Seconds:00}";
+
+    public static string FormatDuration(TimeSpan d) =>
+        d.TotalHours >= 1 ? $"{(int)d.TotalHours} h {d.Minutes:00}" : $"{Math.Max(0, (int)d.TotalMinutes)} min";
+
+    private PlanningWindow? _planning;
+    private void OnOpenPlanning(object? sender, RoutedEventArgs e)
+    {
+        if (_planning is null || !_planning.IsVisible) { _planning = new PlanningWindow(); _planning.Show(); }
+        else _planning.Activate();
     }
 
     private void OnHide(object? sender, RoutedEventArgs e) => Hide();
