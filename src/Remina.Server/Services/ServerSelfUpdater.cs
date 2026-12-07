@@ -47,7 +47,7 @@ public class ServerSelfUpdater : BackgroundService
                         ServiceName(), relaunchExe: false, m => _log.LogInformation("{M}", m));
                 }
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (!ct.IsCancellationRequested)
             {
                 _log.LogWarning(ex, "Auto-update serveur : échec de la vérification.");
             }

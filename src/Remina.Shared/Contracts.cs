@@ -88,6 +88,8 @@ public record InstallPayload
     public Guid PackageId { get; init; }
     public string FileName { get; init; } = "";
     public string? SilentArgs { get; init; }
+    /// <summary>Taille attendue (octets, depuis 0.2.3) : permet la reprise et la vérification.</summary>
+    public long SizeBytes { get; init; }
 }
 
 public record AgentCommand

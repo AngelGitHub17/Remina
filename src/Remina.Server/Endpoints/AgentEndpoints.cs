@@ -131,6 +131,14 @@ public static class AgentEndpoints
             if (machine is null || !TokenService.Verify(token, machine.AgentTokenHash))
                 return Results.Unauthorized();
 
+            // Rapport rejoué depuis la file hors ligne de l'agent et déjà compté : on acquitte.
+            if (report.ReportId != Guid.Empty)
+            {
+                if (await db.AgentReceipts.AnyAsync(r => r.Id == report.ReportId)) return Results.Ok();
+                db.AgentReceipts.Add(new AgentReceipt
+                { Id = report.ReportId, AtUnixMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() });
+            }
+
             foreach (var entry in report.Entries)
             {
                 if (string.IsNullOrWhiteSpace(entry.App) || entry.Seconds <= 0) continue;
@@ -177,6 +185,12 @@ public static class AgentEndpoints
 
             var cmd = await db.AgentCommands.FirstOrDefaultAsync(c => c.Id == res.CommandId && c.MachineId == res.MachineId);
             if (cmd is null) return Results.NotFound();
+            if (res.InProgress)
+            {
+                // Étape intermédiaire (téléchargement x %, installation…) : jamais après le résultat final.
+                if (cmd.CompletedAt is null) { cmd.ResultMessage = res.Message; await db.SaveChangesAsync(); }
+                return Results.Ok();
+            }
             cmd.Success = res.Success;
             cmd.ExitCode = res.ExitCode;
             cmd.ResultMessage = res.Message;
@@ -195,8 +209,14 @@ public static class AgentEndpoints
             if (string.IsNullOrWhiteSpace(dto.Project) || dto.End <= dto.Start)
                 return Results.BadRequest();
 
+            // L'identifiant fourni par l'agent devient celui de l'entrée : un renvoi depuis la
+            // file hors ligne (réponse perdue) ne crée pas de doublon.
+            var id = dto.EntryId is { } eid && eid != Guid.Empty ? eid : Guid.NewGuid();
+            if (await db.TimeEntries.AnyAsync(t => t.Id == id)) return Results.Ok();
+
             db.TimeEntries.Add(new ManualTimeEntry
             {
+                Id = id,
                 Project = dto.Project.Trim(),
                 Start = dto.Start, End = dto.End,
                 Note = string.IsNullOrWhiteSpace(dto.Note) ? null : dto.Note!.Trim(),
@@ -207,7 +227,8 @@ public static class AgentEndpoints
         });
     }
 
-    public record AgentTimeEntryDto(Guid MachineId, string Project, DateTimeOffset Start, DateTimeOffset End, string? Note);
+    public record AgentTimeEntryDto(Guid MachineId, string Project, DateTimeOffset Start, DateTimeOffset End, string? Note,
+        Guid? EntryId = null);
 
     private static void ApplyInventory(Machine m, MachineInventory inv)
     {

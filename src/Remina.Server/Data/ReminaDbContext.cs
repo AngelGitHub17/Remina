@@ -19,6 +19,7 @@ public class ReminaDbContext : DbContext
     public DbSet<ServerSetting> ServerSettings => Set<ServerSetting>();
     public DbSet<AuditEntry> AuditLog => Set<AuditEntry>();
     public DbSet<ApiToken> ApiTokens => Set<ApiToken>();
+    public DbSet<AgentReceipt> AgentReceipts => Set<AgentReceipt>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {

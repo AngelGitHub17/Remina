@@ -20,6 +20,29 @@ installateurs à une Release ; l'auto-mise à jour s'appuie dessus.
 - `ct/` — scripts Proxmox : `remina.sh` (création LXC), `remina-update.sh` (mise à jour serveur).
 - `.github/workflows/release.yml` — build 4 plateformes + installateurs Windows, Release sur tag.
 
+## Nouveautés v0.2.3 — Fiabilité : reconnexion, file hors ligne, gros installeurs
+- **Correctif « l'agent ne revient pas en ligne »** : quand le serveur était injoignable, le
+  délai d'attente HTTP (15 s) levait une `TaskCanceledException`, exclue des `catch`
+  (`when (ex is not OperationCanceledException)`) → la boucle de heartbeat **s'arrêtait
+  définitivement** jusqu'au redémarrage de l'appli. Les filtres testent désormais l'arrêt
+  réel (`!ct.IsCancellationRequested`), agent **et** serveur (auto-update, planificateur,
+  purge). L'inscription initiale résiste aussi à un serveur éteint.
+- **Temps réel** : reconnexion SignalR **sans limite** (la politique par défaut abandonnait
+  après 4 essais) et relance automatique après chaque heartbeat réussi si la connexion est
+  fermée. Connexions HTTP renouvelées toutes les 2 min (veille, changement de Wi-Fi/VPN/IP).
+- **File hors ligne** (`remina-outbox.json` dans le dossier de données) : activité, étapes de
+  récap et résultats de commande sont d'abord écrits sur disque puis envoyés dès que le
+  serveur répond (horodatages d'origine conservés, survit à un redémarrage). Renvoi
+  idempotent : `ReportId` / `EntryId`, table `AgentReceipts` (purgée après 30 j). L'agent
+  graphique affiche le nombre d'envois en attente.
+- **Gros installeurs** : téléchargement **avec reprise** (Range côté serveur, 8 tentatives,
+  pas de durée totale maximale, échec seulement après 2 min sans données), vérification de la
+  taille et de l'espace disque, avancement visible dans l'historique (« Téléchargement 40 % »,
+  « Installation en cours… »). Délai d'installation porté de 10 à **60 min**
+  (`Remina:Install:TimeoutMinutes`), l'installeur est arrêté proprement au-delà ; code 3010
+  (redémarrage requis) compté comme succès.
+- `REMINA_DATA_DIR` : dossier de données de l'agent surchargeable (tests, instances multiples).
+
 ## Nouveautés v0.2.2 — Connexion NounoursAccount (axe A, itération 3)
 - Bouton **« Se connecter avec NounoursAccount »** : redirection vers
   `didikaria.fr/connexion.php`, retour avec le `sso_token` existant (signé, 60 s, usage
@@ -139,6 +162,26 @@ installateurs à une Release ; l'auto-mise à jour s'appuie dessus.
 - Un agent/serveur sur une version **antérieure au correctif d'auto-update (v0.1.11)** doit
   être mis à jour **manuellement une fois** (réinstaller l'agent, lancer `ct/remina-update.sh`
   pour le serveur) ; ensuite l'auto-update s'enchaîne seul.
+
+## Demandes du 07/12/2026 — plan d'itérations (après v0.2.3)
+1. **v0.2.4 — Chronos multiples & planning** : plusieurs étapes de récap simultanées dans
+   l'agent graphique (multitâche), saisies hors ligne via la file ; vue **Planning** console
+   (frise par jour, calendrier des jours ayant des entrées, plus longue session continue par
+   projet, totaux) + même vue côté utilisateur dans l'agent graphique.
+2. **v0.2.5 — Noms et icônes d'applications** : l'agent remonte le nom produit
+   (`FileDescription`/`ProductName`, .desktop `Name[fr]`, `CFBundleDisplayName`) et l'icône
+   (PNG 32 px, mise en cache serveur par appli) au lieu du nom de processus.
+3. **v0.2.6 — Multilingue (FR/EN)** : dictionnaires de traduction console web + agent
+   graphique, langue par compte / navigateur / OS ; noms d'applis dans la langue du poste.
+4. **v0.2.7 — Plan des bureaux** : vue en cartes par bureau, glisser-déposer d'un poste vers
+   un bureau, ajout rapide depuis la fiche poste.
+5. **v0.2.8 — Connexion automatique Windows Hello / compte Microsoft** : choix d'un compte
+   local dédié depuis l'agent graphique (création assistée si besoin), désactivation de
+   l'exigence « Windows Hello uniquement » (`DevicePasswordLessBuildVersion`), avertissement
+   clair pour les comptes Microsoft (le mot de passe du compte MS, pas le PIN).
+6. **v0.3.0 — Prise en main à distance (axe C)** : écran(s) du poste dans le navigateur
+   (capture + entrées relayées par SignalR), demande d'accord à l'utilisateur, accès sans
+   présence **uniquement** si coché sur le poste ; journalisé, réservé aux admins.
 
 ## Axe A — terminé (v0.2.0 → v0.2.2)
 Prochaine étape conseillée : **axe B (supervision & alertes)**.

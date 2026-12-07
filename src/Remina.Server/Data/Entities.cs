@@ -220,6 +220,16 @@ public class AuditEntry
     public int? StatusCode { get; set; }
 }
 
+/// <summary>
+/// Accusé de réception d'un envoi d'agent (rapport d'activité rejoué depuis sa file hors ligne) :
+/// un renvoi après une réponse perdue n'est pas compté deux fois. Purgé après 30 jours.
+/// </summary>
+public class AgentReceipt
+{
+    public Guid Id { get; set; }
+    public long AtUnixMs { get; set; }
+}
+
 /// <summary>Jeton d'API personnel (scripts), au rôle de son compte. Seul le hachage est stocké.</summary>
 public class ApiToken
 {

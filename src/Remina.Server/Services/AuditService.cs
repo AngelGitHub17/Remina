@@ -133,8 +133,10 @@ public sealed class AuditPurger : BackgroundService
                 var n = await AuditService.PurgeAsync(db, days);
                 if (n > 0) _log.LogInformation("Audit : {N} entrée(s) de plus de {Days} j purgée(s).", n, days);
                 await scope.ServiceProvider.GetRequiredService<AuthService>().PurgeSessionsAsync();
+                var receiptLimit = DateTimeOffset.UtcNow.AddDays(-30).ToUnixTimeMilliseconds();
+                await db.AgentReceipts.Where(r => r.AtUnixMs < receiptLimit).ExecuteDeleteAsync(ct);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (!ct.IsCancellationRequested)
             {
                 _log.LogWarning(ex, "Audit : purge impossible.");
             }

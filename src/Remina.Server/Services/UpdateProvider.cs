@@ -94,7 +94,7 @@ public class UpdateProvider
             _fetchedAt = DateTimeOffset.UtcNow;
             _log.LogInformation("Dernière version publiée : {Tag} ({Count} archives).", _latestTag, _assets.Count);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             _log.LogWarning(ex, "Vérification des Releases impossible.");
             _fetchedAt = DateTimeOffset.UtcNow;

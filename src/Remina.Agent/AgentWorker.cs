@@ -1,4 +1,6 @@
+using System.Net;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.SignalR.Client;
 using Remina.Agent.Platform;
 using Remina.Shared;
@@ -18,6 +20,8 @@ public class AgentWorker : BackgroundService
     private readonly AgentStatus _status;
     private readonly string _serverUrl;
     private readonly HashSet<Guid> _handled = new();
+    private readonly Outbox _outbox = new();
+    private readonly SemaphoreSlim _flushLock = new(1, 1);
     private HubConnection? _hub;
     private AgentState _state;
 
@@ -69,16 +73,35 @@ public class AgentWorker : BackgroundService
             _state.PrinterName = p;
             try { _state.Save(); } catch { }
         };
-        _status.SubmitTimeEntry = (project, start, end) =>
-            _client.PostTimeEntryAsync(_state.AgentToken, new AgentTimeEntryReport
-            { MachineId = _state.MachineId, Project = project, Start = start, End = end },
-            CancellationToken.None);
+        // Étapes de récap : toujours écrites dans la file hors ligne d'abord (horodatages
+        // d'origine conservés), puis envoyées. true = arrivée au serveur, false = en attente.
+        _status.SubmitTimeEntry = async (project, start, end) =>
+        {
+            var id = Guid.NewGuid();
+            _outbox.Enqueue(Outbox.KindTimeEntry, id, new AgentTimeEntryReport
+            { EntryId = id, MachineId = _state.MachineId, Project = project, Start = start, End = end });
+            await FlushOutboxAsync(CancellationToken.None);
+            return _outbox.Snapshot().All(i => i.Id != id);
+        };
+        _status.PendingCount = _outbox.Count;
+        _outbox.Changed += () => { _status.PendingCount = _outbox.Count; _status.NotifyChanged(); };
+        Installer.Timeout = TimeSpan.FromMinutes(Math.Max(5, _cfg.GetValue("Remina:Install:TimeoutMinutes", 60)));
 
         // Inscription : on réessaie jusqu'à réussir (serveur momentanément injoignable, etc.).
         while (!_state.IsEnrolled && !ct.IsCancellationRequested)
         {
-            if (await TryEnrollAsync(ct)) break;
-            _log.LogWarning("Inscription impossible (code ou serveur). Nouvelle tentative dans 30 s.");
+            try
+            {
+                if (await TryEnrollAsync(ct)) break;
+                _log.LogWarning("Inscription impossible (code refusé). Nouvelle tentative dans 30 s.");
+                _status.LastError = "Inscription refusée (code d'inscription ?)";
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                _log.LogWarning("Inscription impossible (serveur injoignable : {Msg}). Nouvelle tentative dans 30 s.", ex.Message);
+                _status.LastError = "Serveur injoignable";
+            }
+            _status.NotifyChanged();
             await Task.Delay(TimeSpan.FromSeconds(30), ct);
         }
 
@@ -137,6 +160,9 @@ public class AgentWorker : BackgroundService
                     _status.NotifyChanged();
                     foreach (var cmd in resp.Commands)
                         Dispatch(cmd);
+                    // Le serveur répond : on vide la file hors ligne et on relance le temps réel si besoin.
+                    if (_outbox.Count > 0) _ = Task.Run(() => FlushOutboxAsync(ct));
+                    EnsureHubAlive(ct);
                 }
                 else if (result == HeartbeatResult.Unauthorized)
                 {
@@ -155,12 +181,17 @@ public class AgentWorker : BackgroundService
                     _status.NotifyChanged();
                 }
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (!ct.IsCancellationRequested)
             {
-                _log.LogWarning(ex, "Serveur injoignable, nouvelle tentative.");
+                // Délai dépassé, réseau coupé, serveur arrêté… : on ne sort JAMAIS de la boucle
+                // (avant 0.2.3, un délai dépassé arrêtait l'agent jusqu'au redémarrage de l'appli).
+                _log.LogWarning("Serveur injoignable ({Msg}), nouvelle tentative.", ex.Message);
+                _status.LastError = "Serveur injoignable";
+                _status.NotifyChanged();
+                nextDelay = 15; // on revient vite dès que le serveur répond à nouveau
             }
 
-            await Task.Delay(TimeSpan.FromSeconds(nextDelay), ct);
+            await Task.Delay(TimeSpan.FromSeconds(Math.Clamp(nextDelay, 5, 300)), ct);
         }
     }
 
@@ -269,7 +300,7 @@ public class AgentWorker : BackgroundService
             Updater.LaunchHelperAndExit(AppContext.BaseDirectory, binary, service, relaunchExe,
                 m => _log.LogInformation("{M}", m));
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             _log.LogWarning(ex, "Auto-update : échec de la vérification.");
         }
@@ -316,11 +347,13 @@ public class AgentWorker : BackgroundService
                 if (DateTimeOffset.UtcNow >= nextUpload && sampler.HasData && _state.IsEnrolled)
                 {
                     nextUpload = DateTimeOffset.UtcNow + uploadEvery;
-                    var report = new ActivityReport { MachineId = _state.MachineId, Entries = sampler.Drain() };
-                    await _client.PostActivityAsync(_state.AgentToken, report, ct);
+                    var id = Guid.NewGuid();
+                    _outbox.Enqueue(Outbox.KindActivity, id,
+                        new ActivityReport { ReportId = id, MachineId = _state.MachineId, Entries = sampler.Drain() });
+                    await FlushOutboxAsync(ct);
                 }
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (!ct.IsCancellationRequested)
             {
                 _log.LogWarning(ex, "Suivi d'activité : échec d'un cycle.");
             }
@@ -337,10 +370,17 @@ public class AgentWorker : BackgroundService
 
         while (!_state.IsEnrolled && !ct.IsCancellationRequested)
         {
-            if (await TryEnrollAsync(ct))
+            try
             {
-                await ConnectHubAsync(ct);
-                return;
+                if (await TryEnrollAsync(ct))
+                {
+                    await ConnectHubAsync(ct);
+                    return;
+                }
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                _log.LogWarning("Réinscription : serveur injoignable ({Msg}).", ex.Message);
             }
             _log.LogWarning("Réinscription impossible (code épuisé ou serveur injoignable). Nouvel essai dans 30 s.");
             await Task.Delay(TimeSpan.FromSeconds(30), ct);
@@ -351,17 +391,109 @@ public class AgentWorker : BackgroundService
     {
         try
         {
+            if (_hub is not null) { try { await _hub.DisposeAsync(); } catch { } _hub = null; }
             var url = _serverUrl.TrimEnd('/') +
                 $"/hubs/agent?machineId={_state.MachineId}&token={Uri.EscapeDataString(_state.AgentToken)}";
-            _hub = new HubConnectionBuilder().WithUrl(url).WithAutomaticReconnect().Build();
-            _hub.On<AgentCommand>("command", Dispatch);
-            await _hub.StartAsync(ct);
+            var hub = new HubConnectionBuilder()
+                .WithUrl(url)
+                // Reconnexion sans limite (la politique par défaut abandonne après 4 essais).
+                .WithAutomaticReconnect(new ForeverRetryPolicy())
+                .Build();
+            hub.On<AgentCommand>("command", Dispatch);
+            hub.Reconnected += _connectionId =>
+            {
+                _log.LogInformation("Temps réel rétabli.");
+                _ = Task.Run(() => FlushOutboxAsync(ct));
+                return Task.CompletedTask;
+            };
+            _hub = hub;
+            await hub.StartAsync(ct);
             _log.LogInformation("Connecté au serveur en temps réel.");
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (!ct.IsCancellationRequested)
         {
-            _log.LogWarning(ex, "Temps réel indisponible, le heartbeat prend le relais.");
+            _log.LogWarning("Temps réel indisponible ({Msg}), le heartbeat prend le relais.", ex.Message);
         }
+    }
+
+    private int _hubRestarting;
+
+    /// <summary>
+    /// Relance la connexion temps réel si elle est fermée (échec du premier démarrage, serveur
+    /// redémarré pendant une longue coupure…). Appelé après chaque heartbeat réussi.
+    /// </summary>
+    private void EnsureHubAlive(CancellationToken ct)
+    {
+        if (_hub is { State: not HubConnectionState.Disconnected }) return;
+        if (Interlocked.Exchange(ref _hubRestarting, 1) == 1) return;
+        _ = Task.Run(async () =>
+        {
+            try { await ConnectHubAsync(ct); }
+            finally { Interlocked.Exchange(ref _hubRestarting, 0); }
+        }, ct);
+    }
+
+    private sealed class ForeverRetryPolicy : IRetryPolicy
+    {
+        public TimeSpan? NextRetryDelay(RetryContext ctx) => ctx.PreviousRetryCount switch
+        {
+            0 => TimeSpan.Zero,
+            1 => TimeSpan.FromSeconds(2),
+            2 => TimeSpan.FromSeconds(10),
+            _ => TimeSpan.FromSeconds(30),
+        };
+    }
+
+    /// <summary>
+    /// Envoie les éléments en attente, du plus ancien au plus récent. S'arrête au premier échec
+    /// réseau (on réessaiera au prochain heartbeat). Un élément refusé comme invalide (400) est
+    /// écarté pour ne pas bloquer la file ; un refus d'authentification (401) le conserve.
+    /// </summary>
+    private async Task FlushOutboxAsync(CancellationToken ct)
+    {
+        if (!_state.IsEnrolled || _outbox.Count == 0) return;
+        if (!await _flushLock.WaitAsync(0, ct)) return; // un envoi est déjà en cours
+        try
+        {
+            foreach (var item in _outbox.Snapshot())
+            {
+                var path = item.Kind switch
+                {
+                    Outbox.KindActivity => "/api/agent/activity",
+                    Outbox.KindTimeEntry => "/api/agent/time-entry",
+                    Outbox.KindCommandResult => "/api/agent/command-result",
+                    _ => null,
+                };
+                if (path is null) { _outbox.Remove(item.Id); continue; }
+
+                // Le poste a pu être réinscrit entre-temps : on rattache l'élément à l'identité actuelle.
+                var json = item.Json;
+                try
+                {
+                    var node = JsonNode.Parse(json)!.AsObject();
+                    node["MachineId"] = _state.MachineId;
+                    json = node.ToJsonString();
+                }
+                catch { }
+
+                var code = await _client.PostRawAsync(path, _state.AgentToken, json, ct);
+                if (code is null) return; // injoignable
+                if ((int)code.Value is >= 200 and < 300 || code == HttpStatusCode.NotFound
+                    || code == HttpStatusCode.BadRequest)
+                {
+                    if ((int)code.Value >= 400)
+                        _log.LogWarning("File hors ligne : élément {Kind} refusé ({Code}), écarté.", item.Kind, (int)code.Value);
+                    _outbox.Remove(item.Id);
+                    continue;
+                }
+                return; // 401 / 5xx : on garde tout, nouvel essai plus tard
+            }
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            _log.LogWarning("File hors ligne : envoi interrompu ({Msg}).", ex.Message);
+        }
+        finally { _flushLock.Release(); }
     }
 
     /// <summary>Exécute une commande en évitant les doublons (push temps réel + heartbeat).</summary>
@@ -428,46 +560,82 @@ public class AgentWorker : BackgroundService
         }
     }
 
-    /// <summary>Télécharge et installe un paquet en silencieux, puis remonte le résultat.</summary>
+    /// <summary>
+    /// Télécharge (avec reprise) et installe un paquet en silencieux, puis remonte le résultat.
+    /// Le résultat final passe par la file hors ligne : il arrive même après une coupure.
+    /// </summary>
     private async Task InstallPackageAsync(Guid commandId, string? payloadJson)
     {
         var ct = CancellationToken.None;
+        string? dir = null;
         try
         {
             var p = JsonSerializer.Deserialize<InstallPayload>(payloadJson ?? "");
             if (p is null || p.PackageId == Guid.Empty) return;
 
-            var dir = Path.Combine(Path.GetTempPath(), "remina-pkg-" + Guid.NewGuid().ToString("N"));
+            // Dossier stable par paquet : un téléchargement interrompu (coupure, redémarrage de
+            // l'agent) reprend là où il s'était arrêté au lieu de tout recommencer.
+            dir = Path.Combine(Path.GetTempPath(), "remina-pkg-" + p.PackageId.ToString("N"));
             Directory.CreateDirectory(dir);
-            var file = Path.Combine(dir, p.FileName);
+            var file = Path.Combine(dir, Path.GetFileName(p.FileName));
 
-            _log.LogInformation("Déploiement : téléchargement de {Name}…", p.FileName);
-            var client = new ServerClient(_serverUrl, TimeSpan.FromMinutes(30));
-            var ok = await client.DownloadPackageAsync(_state.AgentToken, _state.MachineId, p.PackageId, file, ct);
-            if (!ok)
+            if (p.SizeBytes > 0)
             {
-                _log.LogWarning("Déploiement : téléchargement échoué.");
-                await Report(commandId, false, -1, "Téléchargement échoué");
+                var free = new DriveInfo(Path.GetPathRoot(Path.GetFullPath(dir))!).AvailableFreeSpace;
+                if (free < p.SizeBytes * 2)
+                {
+                    Final(false, -1, $"Espace disque insuffisant ({free / 1048576} Mo libres, {p.SizeBytes * 2 / 1048576} Mo requis)");
+                    return;
+                }
+            }
+
+            _log.LogInformation("Déploiement : téléchargement de {Name} ({Size} Mo)…", p.FileName, p.SizeBytes / 1048576);
+            var lastPct = -1;
+            var err = await ServerClient.DownloadPackageAsync(_serverUrl, _state.AgentToken, _state.MachineId,
+                p.PackageId, file, p.SizeBytes, (done, total) =>
+                {
+                    if (total <= 0) return;
+                    var pct = (int)(done * 100 / total);
+                    if (pct / 10 == lastPct / 10) return; // un point d'étape tous les 10 %
+                    lastPct = pct;
+                    Progress($"Téléchargement {pct} %");
+                }, ct);
+            if (err is not null)
+            {
+                _log.LogWarning("Déploiement : {Err}.", err);
+                Final(false, -1, err);
                 return;
             }
 
             _log.LogInformation("Déploiement : installation de {Name}…", p.FileName);
-            var (success, code) = Installer.Install(file, p.SilentArgs);
+            Progress("Installation en cours…");
+            var (success, code) = await Task.Run(() => Installer.Install(file, p.SilentArgs));
             if (success) _log.LogInformation("Déploiement réussi : {Name}.", p.FileName);
             else _log.LogWarning("Déploiement échoué ({Name}), code {Code}.", p.FileName, code);
-            await Report(commandId, success, code, success ? "Installé" : "Échec (droits admin/root ?)");
+            Final(success, code,
+                success ? (code == 3010 ? "Installé (redémarrage requis)" : "Installé")
+                : code == Installer.TimeoutExitCode
+                    ? $"Installation arrêtée : plus de {Installer.Timeout.TotalMinutes:0} min (Remina:Install:TimeoutMinutes)"
+                    : "Échec (droits admin/root ? arguments silencieux ?)");
 
             try { Directory.Delete(dir, recursive: true); } catch { }
         }
         catch (Exception ex)
         {
             _log.LogWarning(ex, "Déploiement : erreur.");
-            await Report(commandId, false, -1, ex.Message);
+            Final(false, -1, ex.Message);
         }
 
-        async Task Report(Guid id, bool success, int code, string msg) =>
-            await _client.PostCommandResultAsync(_state.AgentToken, new CommandResult
-            { MachineId = _state.MachineId, CommandId = id, Success = success, ExitCode = code, Message = msg }, ct);
+        void Progress(string msg) => _ = _client.PostRawAsync("/api/agent/command-result", _state.AgentToken,
+            JsonSerializer.Serialize(new CommandResult
+            { MachineId = _state.MachineId, CommandId = commandId, Message = msg, InProgress = true }), ct);
+
+        void Final(bool success, int code, string msg)
+        {
+            _outbox.Enqueue(Outbox.KindCommandResult, Guid.NewGuid(), new CommandResult
+            { MachineId = _state.MachineId, CommandId = commandId, Success = success, ExitCode = code, Message = msg });
+            _ = FlushOutboxAsync(ct);
+        }
     }
 
     private async Task ReportInventoryAsync(CancellationToken ct)
@@ -480,7 +648,7 @@ public class AgentWorker : BackgroundService
                 new InventoryReport { MachineId = _state.MachineId, Items = items }, ct);
             _log.LogInformation("Inventaire logiciel envoyé ({N} entrées).", items.Count);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             _log.LogWarning(ex, "Inventaire logiciel : échec.");
         }

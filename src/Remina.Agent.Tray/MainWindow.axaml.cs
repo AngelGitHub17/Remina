@@ -44,7 +44,9 @@ public partial class MainWindow : Window
         var online = _status.Online;
         StateText.Text = online ? "en ligne" : (_status.Enrolled ? "hors ligne" : "en attente d'inscription");
         StatusDot.Fill = new SolidColorBrush(online ? Color.Parse("#3ecf8e") : Color.Parse("#6b7280"));
-        ErrorText.Text = _status.LastError ?? "";
+        ErrorText.Text = (_status.LastError ?? "")
+            + (_status.PendingCount > 0 ? (_status.LastError is null ? "" : " · ")
+               + $"{_status.PendingCount} envoi(s) en attente (hors ligne)" : "");
 
         if (!_status.ActivityEnabled) ActivityText.Text = "désactivé";
         else if (_status.PrivateMode) ActivityText.Text = "en pause (mode privé)";
@@ -83,7 +85,8 @@ public partial class MainWindow : Window
             if (_status?.SubmitTimeEntry is not null && (end - start).TotalSeconds >= 30)
             {
                 var ok = await _status.SubmitTimeEntry(StepName.Text?.Trim() ?? "", start, end);
-                StepStatus.Text = ok ? $"Envoyé : {mins} min." : "Échec de l'envoi.";
+                StepStatus.Text = ok ? $"Envoyé : {mins} min."
+                    : $"Enregistré hors ligne ({mins} min) : envoi automatique au retour du serveur.";
             }
             else StepStatus.Text = "Trop court (ignoré).";
         }

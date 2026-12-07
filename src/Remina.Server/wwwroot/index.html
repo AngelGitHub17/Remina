@@ -568,7 +568,8 @@ async function openMachine(id){
     const gb=b=>b?(b/1073741824).toFixed(1)+" Go":"—";
     const kv=(k,v)=>`<div class="kv"><span class="muted">${k}</span><span>${v}</span></div>`;
     const actBars=act.apps.length?bars(act.apps.slice(0,8),x=>x.app,x=>x.seconds):'<span class="muted">Aucune activité aujourd\'hui.</span>';
-    const res=c=>c.completedAt?(c.success?'<span class="dot on"></span>OK':'<span class="dot off"></span>échec'+(c.exitCode!=null?` (${c.exitCode})`:'')):'—';
+    const msg=c=>c.resultMessage?` <span class="muted">· ${esc(c.resultMessage)}</span>`:'';
+    const res=c=>c.completedAt?(c.success?'<span class="dot on"></span>OK':'<span class="dot off"></span>échec'+(c.exitCode!=null?` (${c.exitCode})`:''))+msg(c):(c.resultMessage?esc(c.resultMessage):'—');
     const histRows=hist.length?hist.map(c=>`<tr><td>${CMDNAME[c.type]||c.type}</td><td class="muted">${new Date(c.createdAt).toLocaleString('fr-FR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}</td><td>${c.deliveredAt?'<span class="dot on"></span>livrée':'<span class="dot off"></span>en file'}</td><td>${res(c)}</td><td class="muted">${esc(c.preview||'')}</td></tr>`).join(""):'<tr><td colspan="5" class="muted">Aucune commande.</td></tr>';
     const softRows=soft.length?soft.map(s=>`<tr><td>${esc(s.name)}</td><td class="muted">${esc(s.version||'')}</td></tr>`).join(""):'<tr><td colspan="2" class="muted">Pas encore d\'inventaire.</td></tr>';
     $("modalBody").innerHTML=`

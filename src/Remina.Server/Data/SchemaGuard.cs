@@ -118,6 +118,12 @@ public static class SchemaGuard
                 ""RevokedAt"" TEXT NULL);",
             @"CREATE UNIQUE INDEX IF NOT EXISTS ""IX_ApiTokens_TokenHash"" ON ""ApiTokens"" (""TokenHash"");",
             @"CREATE INDEX IF NOT EXISTS ""IX_ApiTokens_UserId"" ON ""ApiTokens"" (""UserId"");",
+
+            // v0.2.3 — accusés de réception des envois d'agent (file hors ligne).
+            @"CREATE TABLE IF NOT EXISTS ""AgentReceipts"" (
+                ""Id"" TEXT NOT NULL CONSTRAINT ""PK_AgentReceipts"" PRIMARY KEY,
+                ""AtUnixMs"" INTEGER NOT NULL);",
+            @"CREATE INDEX IF NOT EXISTS ""IX_AgentReceipts_AtUnixMs"" ON ""AgentReceipts"" (""AtUnixMs"");",
         };
 
         foreach (var s in sql)

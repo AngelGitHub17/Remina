@@ -173,7 +173,7 @@ public static class AdminEndpoints
                 .Select(c => new
                 {
                     c.Id, c.Type, c.CreatedAt, c.DeliveredAt,
-                    c.Success, c.ExitCode, c.CompletedAt,
+                    c.Success, c.ExitCode, c.CompletedAt, c.ResultMessage,
                     Preview = c.Type == AgentCommandType.ShowMessage
                         ? (c.Payload ?? "") : (c.Payload != null ? "(contenu)" : null),
                 }).ToList();

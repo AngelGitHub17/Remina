@@ -13,7 +13,11 @@ public static class ReminaPaths
         get
         {
             string dir;
-            if (OperatingSystem.IsWindows())
+            // Dérogation (tests, instances multiples) : REMINA_DATA_DIR.
+            var overrideDir = Environment.GetEnvironmentVariable("REMINA_DATA_DIR");
+            if (!string.IsNullOrWhiteSpace(overrideDir))
+                dir = overrideDir;
+            else if (OperatingSystem.IsWindows())
                 dir = Path.Combine(
                     Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Remina");
             else if (OperatingSystem.IsMacOS())

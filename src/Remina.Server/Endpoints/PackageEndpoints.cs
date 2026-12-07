@@ -83,7 +83,7 @@ public static class PackageEndpoints
 
             var payload = JsonSerializer.Serialize(new InstallPayload
             {
-                PackageId = pkg.Id, FileName = pkg.FileName, SilentArgs = pkg.SilentArgs,
+                PackageId = pkg.Id, FileName = pkg.FileName, SilentArgs = pkg.SilentArgs, SizeBytes = pkg.SizeBytes,
             });
             var cmd = new AgentCommandRecord
             {
@@ -109,7 +109,7 @@ public static class PackageEndpoints
 
             var payload = JsonSerializer.Serialize(new InstallPayload
             {
-                PackageId = pkg.Id, FileName = pkg.FileName, SilentArgs = pkg.SilentArgs,
+                PackageId = pkg.Id, FileName = pkg.FileName, SilentArgs = pkg.SilentArgs, SizeBytes = pkg.SizeBytes,
             });
             foreach (var m in machines)
             {
@@ -142,7 +142,8 @@ public static class PackageEndpoints
 
             var path = Path.Combine(PackagesDir(cfg), id.ToString(), pkg.FileName);
             if (!File.Exists(path)) return Results.NotFound();
-            return Results.File(path, "application/octet-stream", pkg.FileName);
+            // Reprise sur coupure (Range) : indispensable pour les gros installeurs.
+            return Results.File(path, "application/octet-stream", pkg.FileName, enableRangeProcessing: true);
         });
     }
 

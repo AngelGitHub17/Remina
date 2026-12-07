@@ -30,7 +30,7 @@ public class RecapScheduler : BackgroundService
         while (!ct.IsCancellationRequested)
         {
             try { await TickAsync(ct); }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (!ct.IsCancellationRequested)
             { _log.LogWarning(ex, "Planificateur de ticket : erreur."); }
             await Task.Delay(TimeSpan.FromSeconds(30), ct);
         }

@@ -22,4 +22,6 @@ public record CommandResult
     public bool Success { get; init; }
     public int ExitCode { get; init; }
     public string? Message { get; init; }
+    /// <summary>Étape intermédiaire (ex : « Téléchargement 40 % ») : la commande n'est pas terminée.</summary>
+    public bool InProgress { get; init; }
 }

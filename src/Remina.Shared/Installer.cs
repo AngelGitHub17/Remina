@@ -9,6 +9,12 @@ namespace Remina.Shared;
 /// </summary>
 public static class Installer
 {
+    /// <summary>Durée maximale d'une installation (gros logiciels : Office, suites CAO…).</summary>
+    public static TimeSpan Timeout { get; set; } = TimeSpan.FromMinutes(60);
+
+    /// <summary>Code renvoyé quand l'installeur dépasse <see cref="Timeout"/> (il est alors arrêté).</summary>
+    public const int TimeoutExitCode = -2;
+
     /// <summary>Lance l'installation et attend la fin. Retourne (succès, code de sortie).</summary>
     public static (bool ok, int exitCode) Install(string filePath, string? silentArgs)
     {
@@ -52,8 +58,13 @@ public static class Installer
             { UseShellExecute = false, CreateNoWindow = true };
             using var p = Process.Start(psi);
             if (p is null) return (false, -1);
-            p.WaitForExit(10 * 60 * 1000); // 10 min max
-            return (p.ExitCode == 0, p.ExitCode);
+            if (!p.WaitForExit(Timeout))
+            {
+                try { p.Kill(entireProcessTree: true); } catch { }
+                return (false, TimeoutExitCode);
+            }
+            // 3010 (Windows) : installé, redémarrage requis.
+            return (p.ExitCode == 0 || (OperatingSystem.IsWindows() && p.ExitCode == 3010), p.ExitCode);
         }
         catch { return (false, -1); }
     }

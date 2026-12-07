@@ -15,6 +15,8 @@ public class AgentStatus
     public DateTimeOffset? LastHeartbeatOk { get; set; }
     public bool RemoteSessionActive { get; set; }
     public string? LastError { get; set; }
+    /// <summary>Éléments en attente d'envoi dans la file hors ligne (activité, temps, résultats).</summary>
+    public int PendingCount { get; set; }
 
     /// <summary>Suivi d'activité activé (config).</summary>
     public bool ActivityEnabled { get; set; }
